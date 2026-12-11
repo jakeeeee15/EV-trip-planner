@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EV Pitstop Navigator</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #334155;
+      --accent: #38bdf8;
+      --green: #4ade80;
+      --amber: #fbbf24;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-columns: 430px 1fr;
+      min-height: 100vh;
+    }
+
+    @media (max-width: 900px) {
+      body { grid-template-columns: 1fr; }
+      #map { height: 420px; }
+    }
+
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 20px;
+      overflow-y: auto;
+      max-height: 100vh;
+    }
+
+    h1 { font-size: 1.25rem; margin: 0 0 4px; }
+    .subtitle { color: var(--muted); font-size: 0.85rem; margin: 0 0 18px; }
+
+    .field { margin-bottom: 14px; }
+
+    .label-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); font-weight: 500; }
+
+    .status-pill {
+      font-size: 0.7rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.15);
+      color: var(--muted);
+    }
+
+    .status-pill.confirmed {
+      background: rgba(74, 222, 128, 0.15);
+      color: var(--green);
+      font-weight: 600;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 10px 34px 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.9rem;
+      outline: none;
+    }
+
+    input[type="text"]:focus { border-color: var(--accent); }
+    input[type="text"].is-confirmed { border-color: rgba(74, 222, 128, 0.6); }
+
+    .dropdown { position: relative; }
+    .search-wrapper { position: relative; display: flex; align-items: center; }
+
+    .clear-btn {
+      position: absolute;
+      right: 9px;
+      background: none;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 1.1rem;
+      display: none;
+    }
+
+    .options-list {
+      position: absolute;
+      top: calc(100% + 4px);
+      left: 0;
+      right: 0;
+      max-height: 230px;
+      overflow-y: auto;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      list-style: none;
+      margin: 0;
+      padding: 4px;
+      z-index: 1000;
+      display: none;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
+    }
+
+    .options-list.open { display: block; }
+
+    .option-item {
+      padding: 8px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.86rem;
+      line-height: 1.35;
+    }
+
+    .option-item:hover, .option-item.active { background: #334155; }
+    .option-sub { display: block; font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+    .option-info { padding: 10px; font-size: 0.84rem; color: var(--muted); text-align: center; }
+
+    .ev-badge {
+      display: none;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      font-size: 0.84rem;
+    }
+
+    .ev-badge.visible { display: flex; justify-content: space-between; gap: 8px; }
+    .ev-badge span strong { color: var(--green); }
+
+    .slider-row { display: flex; align-items: center; gap: 10px; }
+    input[type="range"] { flex: 1; accent-color: var(--accent); }
+    .soc-val { font-weight: 600; color: var(--accent); min-width: 42px; text-align: right; }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      color: var(--text);
+      margin-bottom: 16px;
+      cursor: pointer;
+    }
+
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border: none;
+      border-radius: 9px;
+      background: var(--accent);
+      color: #082f49;
+      font-weight: 700;
+      font-size: 0.95rem;
+      cursor: pointer;
+    }
+
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .error-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.15);
+      border: 1px solid #ef4444;
+      color: #fca5a5;
+      font-size: 0.85rem;
+      display: none;
+    }
+
+    .results { margin-top: 18px; display: none; }
+    .results.visible { display: block; }
+
+    .summary-bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .stat {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; }
+    .stat-val { font-size: 0.95rem; font-weight: 700; margin-top: 2px; }
+
+    .stop-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+
+    .stop-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--amber);
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .stop-title { font-size: 0.98rem; font-weight: 600; margin-bottom: 4px; }
+    .stop-meta { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+    .charge-line { font-size: 0.82rem; font-weight: 600; color: var(--accent); margin-bottom: 8px; }
+
+    .food-list { display: flex; flex-wrap: wrap; gap: 6px; }
+    .food-chip {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 6px;
+      font-size: 0.76rem;
+      color: var(--green);
+    }
+
+    #map { width: 100%; height: 100vh; }
+  </style>
+</head>
+<body>
+
+  <aside class="sidebar">
+    <h1>EV Pitstop Navigator</h1>
+    <p class="subtitle">Plan charging stops paired with food &amp; amenities</p>
+
+    <div class="field">
+      <div class="label-row">
+        <label>Vehicle Model</label>
+      </div>
+      <div class="dropdown" id="evDropdown">
+        <div class="search-wrapper">
+          <input type="text" id="evSearch" placeholder="Search EV (e.g. Nexon, BE 6, Ioniq 5)..." autocomplete="off" />
+          <button type="button" id="clearBtn" class="clear-btn">&times;</button>
+        </div>
+        <ul class="options-list" id="optionsList"></ul>
+      </div>
+    </div>
+
+    <div class="ev-badge" id="evBadge">
+      <span>Range: <strong id="badgeRange">--</strong></span>
+      <span>Plug: <strong id="badgePlug">--</strong></span>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label>Source</label>
+        <span class="status-pill" id="sourceStatus">Select from dropdown</span>
+      </div>
+      <div class="dropdown" id="sourceDropdown">
+        <div class="search-wrapper">
+          <input type="text" id="sourceInput" placeholder="Type starting city or landmark..." autocomplete="off" />
+          <button type="button" id="sourceClear" class="clear-btn">&times;</button>
+        </div>
+        <ul class="options-list" id="sourceList"></ul>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label>Destination</label>
+        <span class="status-pill" id="destStatus">Select from dropdown</span>
+      </div>
+      <div class="dropdown" id="destDropdown">
+        <div class="search-wrapper">
+          <input type="text" id="destInput" placeholder="Type destination city or landmark..." autocomplete="off" />
+          <button type="button" id="destClear" class="clear-btn">&times;</button>
+        </div>
+        <ul class="options-list" id="destList"></ul>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label>Starting Battery Charge</label>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="socSlider" min="15" max="100" value="80" />
+        <span class="soc-val" id="socLabel">80%</span>
+      </div>
+    </div>
+
+    <div class="field">
+      <div class="label-row">
+        <label>Target Charge at Pitstops</label>
+      </div>
+      <div class="slider-row">
+        <input type="range" id="targetSocSlider" min="60" max="100" value="85" />
+        <span class="soc-val" id="targetSocLabel">85%</span>
+      </div>
+    </div>
+
+    <label class="checkbox-row">
+      <input type="checkbox" id="preferFood" checked />
+      Prioritize chargers near restaurants &amp; cafes
+    </label>
+
+    <button class="btn" id="planBtn">Find Route &amp; Pitstops</button>
+    <div class="error-box" id="errorBox"></div>
+
+    <div class="results" id="resultsBox">
+      <div class="summary-bar">
+        <div class="stat">
+          <div class="stat-label">Distance</div>
+          <div class="stat-val" id="resDist">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Drive Time</div>
+          <div class="stat-val" id="resTime">--</div>
+        </div>
+        <div class="stat">
+          <div class="stat-label">Stops</div>
+          <div class="stat-val" id="resStops">--</div>
+        </div>
+      </div>
+      <div id="stopsContainer"></div>
+    </div>
+  </aside>
+
+  <main id="map"></main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const evModels = {{ models | tojson }};
+    let selectedCar = "";
+
+    const searchInput = document.getElementById("evSearch");
+    const optionsList = document.getElementById("optionsList");
+    const clearBtn = document.getElementById("clearBtn");
+    const evBadge = document.getElementById("evBadge");
+    const badgeRange = document.getElementById("badgeRange");
+    const badgePlug = document.getElementById("badgePlug");
+    const socSlider = document.getElementById("socSlider");
+    const socLabel = document.getElementById("socLabel");
+    const targetSocSlider = document.getElementById("targetSocSlider");
+    const targetSocLabel = document.getElementById("targetSocLabel");
+    const planBtn = document.getElementById("planBtn");
+    const errorBox = document.getElementById("errorBox");
+    const resultsBox = document.getElementById("resultsBox");
+    const stopsContainer = document.getElementById("stopsContainer");
+
+    const map = L.map("map").setView([10.5, 76.3], 7);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap contributors"
+    }).addTo(map);
+    const routeLayer = L.layerGroup().addTo(map);
+    const previewLayer = L.layerGroup().addTo(map);
+
+    socSlider.addEventListener("input", () => {
+      socLabel.textContent = `${socSlider.value}%`;
+    });
+
+    targetSocSlider.addEventListener("input", () => {
+      targetSocLabel.textContent = `${targetSocSlider.value}%`;
+    });
+
+    function renderEvOptions(query = "") {
+      const q = query.trim().toLowerCase();
+      const matches = evModels.filter(m => m.toLowerCase().includes(q));
+      optionsList.innerHTML = "";
+      matches.forEach(model => {
+        const li = document.createElement("li");
+        li.className = "option-item";
+        li.textContent = model;
+        li.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          selectCar(model);
+        });
+        optionsList.appendChild(li);
+      });
+    }
+
+    async function selectCar(model) {
+      selectedCar = model;
+      searchInput.value = model;
+      clearBtn.style.display = "block";
+      optionsList.classList.remove("open");
+
+      const res = await fetch(`/api/ev-details?car=${encodeURIComponent(model)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      badgeRange.textContent = `${data.range_km} km`;
+      badgePlug.textContent = data.connector.split(" ")[0];
+      evBadge.classList.add("visible");
+    }
+
+    searchInput.addEventListener("focus", () => {
+      renderEvOptions(searchInput.value);
+      optionsList.classList.add("open");
+    });
+
+    searchInput.addEventListener("input", () => {
+      selectedCar = "";
+      clearBtn.style.display = searchInput.value ? "block" : "none";
+      renderEvOptions(searchInput.value);
+      optionsList.classList.add("open");
+    });
+
+    clearBtn.addEventListener("click", () => {
+      selectedCar = "";
+      searchInput.value = "";
+      clearBtn.style.display = "none";
+      evBadge.classList.remove("visible");
+      renderEvOptions("");
+      optionsList.classList.add("open");
+      searchInput.focus();
+    });
+
+    function setupLocationPicker({ inputId, listId, clearId, statusId, dropdownId }) {
+      const input = document.getElementById(inputId);
+      const list = document.getElementById(listId);
+      const clear = document.getElementById(clearId);
+      const status = document.getElementById(statusId);
+      const container = document.getElementById(dropdownId);
+
+      let confirmedLocation = null;
+      let debounceTimer = null;
+      let activeIdx = -1;
+      let currentResults = [];
+
+      function setConfirmed(loc) {
+        confirmedLocation = loc;
+        if (loc) {
+          input.value = loc.label;
+          input.classList.add("is-confirmed");
+          status.textContent = "Confirmed";
+          status.classList.add("confirmed");
+          clear.style.display = "block";
+          updatePreviewPins();
+        } else {
+          input.classList.remove("is-confirmed");
+          status.textContent = "Select from dropdown";
+          status.classList.remove("confirmed");
+        }
+      }
+
+      async function fetchMatches(query) {
+        if (query.trim().length < 2) {
+          list.classList.remove("open");
+          return;
+        }
+        list.innerHTML = `<li class="option-info">Searching locations...</li>`;
+        list.classList.add("open");
+
+        try {
+          const res = await fetch(`/api/locations?q=${encodeURIComponent(query.trim())}`);
+          const data = await res.json();
+          currentResults = data.results || [];
+          activeIdx = -1;
+
+          if (!currentResults.length) {
+            list.innerHTML = `<li class="option-info">No matching places found</li>`;
+            return;
+          }
+
+          list.innerHTML = "";
+          currentResults.forEach((loc) => {
+            const li = document.createElement("li");
+            li.className = "option-item";
+            li.innerHTML = `
+              ${loc.label}
+              <span class="option-sub">${loc.type ? loc.type + " · " : ""}${loc.lat.toFixed(4)}, ${loc.lon.toFixed(4)}</span>
+            `;
+            li.addEventListener("mousedown", (e) => {
+              e.preventDefault();
+              setConfirmed(loc);
+              list.classList.remove("open");
+            });
+            list.appendChild(li);
+          });
+        } catch {
+          list.innerHTML = `<li class="option-info">Could not fetch suggestions</li>`;
+        }
+      }
+
+      input.addEventListener("input", () => {
+        setConfirmed(null);
+        clear.style.display = input.value ? "block" : "none";
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => fetchMatches(input.value), 380);
+      });
+
+      input.addEventListener("focus", () => {
+        if (!confirmedLocation && input.value.trim().length >= 2) {
+          fetchMatches(input.value);
+        }
+      });
+
+      input.addEventListener("keydown", (e) => {
+        const items = list.querySelectorAll(".option-item");
+        if (!items.length) return;
+
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          activeIdx = (activeIdx + 1) % items.length;
+          items.forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+          items[activeIdx].scrollIntoView({ block: "nearest" });
+        } else if (e.key === "ArrowUp") {
+          e.preventDefault();
+          activeIdx = (activeIdx - 1 + items.length) % items.length;
+          items.forEach((el, i) => el.classList.toggle("active", i === activeIdx));
+          items[activeIdx].scrollIntoView({ block: "nearest" });
+        } else if (e.key === "Enter" && activeIdx >= 0 && currentResults[activeIdx]) {
+          e.preventDefault();
+          setConfirmed(currentResults[activeIdx]);
+          list.classList.remove("open");
+        } else if (e.key === "Escape") {
+          list.classList.remove("open");
+        }
+      });
+
+      clear.addEventListener("click", () => {
+        input.value = "";
+        clear.style.display = "none";
+        setConfirmed(null);
+        list.classList.remove("open");
+        updatePreviewPins();
+        input.focus();
+      });
+
+      document.addEventListener("click", (e) => {
+        if (!container.contains(e.target)) {
+          list.classList.remove("open");
+        }
+      });
+
+      return {
+        getConfirmed: () => confirmedLocation,
+        getText: () => input.value.trim(),
+      };
+    }
+
+    const sourcePicker = setupLocationPicker({
+      inputId: "sourceInput",
+      listId: "sourceList",
+      clearId: "sourceClear",
+      statusId: "sourceStatus",
+      dropdownId: "sourceDropdown",
+    });
+
+    const destPicker = setupLocationPicker({
+      inputId: "destInput",
+      listId: "destList",
+      clearId: "destClear",
+      statusId: "destStatus",
+      dropdownId: "destDropdown",
+    });
+
+    function updatePreviewPins() {
+      previewLayer.clearLayers();
+      const s = sourcePicker.getConfirmed();
+      const d = destPicker.getConfirmed();
+      const points = [];
+      if (s) {
+        L.marker([s.lat, s.lon]).addTo(previewLayer).bindPopup(`<b>Start:</b> ${s.label}`);
+        points.push([s.lat, s.lon]);
+      }
+      if (d) {
+        L.marker([d.lat, d.lon]).addTo(previewLayer).bindPopup(`<b>Destination:</b> ${d.label}`);
+        points.push([d.lat, d.lon]);
+      }
+      if (points.length === 1) {
+        map.setView(points[0], 11);
+      } else if (points.length === 2) {
+        map.fitBounds(points, { padding: [50, 50] });
+      }
+    }
+
+    document.addEventListener("click", (e) => {
+      if (!document.getElementById("evDropdown").contains(e.target)) {
+        optionsList.classList.remove("open");
+      }
+    });
+
+    planBtn.addEventListener("click", async () => {
+      errorBox.style.display = "none";
+      resultsBox.classList.remove("visible");
+
+      const carToUse = selectedCar || searchInput.value.trim();
+      const sourceText = sourcePicker.getText();
+      const destText = destPicker.getText();
+      const sourceCoords = sourcePicker.getConfirmed();
+      const destCoords = destPicker.getConfirmed();
+
+      if (!carToUse || !sourceText || !destText) {
+        errorBox.textContent = "Please select a vehicle, source, and destination.";
+        errorBox.style.display = "block";
+        return;
+      }
+
+      if (!sourceCoords || !destCoords) {
+        errorBox.textContent = "Please click a matching location from the Source and Destination dropdowns to confirm.";
+        errorBox.style.display = "block";
+        return;
+      }
+
+      planBtn.disabled = true;
+      planBtn.textContent = "Calculating Route & Pitstops...";
+
+      try {
+        const res = await fetch("/api/plan-trip", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            car_model: carToUse,
+            source: sourceText,
+            destination: destText,
+            source_coords: sourceCoords,
+            destination_coords: destCoords,
+            start_soc_pct: Number(socSlider.value),
+            target_soc_pct: Number(targetSocSlider.value),
+            prefer_food: document.getElementById("preferFood").checked
+          })
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.detail || "Failed to plan trip");
+        }
+
+        renderTrip(data);
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = "block";
+      } finally {
+        planBtn.disabled = false;
+        planBtn.textContent = "Find Route & Pitstops";
+      }
+    });
+
+    function renderTrip(data) {
+      previewLayer.clearLayers();
+      routeLayer.clearLayers();
+
+      const polyline = L.polyline(data.route.path, { color: "#38bdf8", weight: 5 }).addTo(routeLayer);
+      L.marker([data.source.lat, data.source.lon]).addTo(routeLayer).bindPopup(`<b>Start:</b> ${data.source.label}`);
+      L.marker([data.destination.lat, data.destination.lon]).addTo(routeLayer).bindPopup(`<b>Destination:</b> ${data.destination.label}`);
+
+      document.getElementById("resDist").textContent = `${data.route.distance_km} km`;
+      const totalMins = Math.round(data.route.duration_min);
+      const hrs = Math.floor(totalMins / 60);
+      const mins = totalMins % 60;
+      document.getElementById("resTime").textContent = hrs > 0 ? `${hrs}h ${mins}m` : `${mins}m`;
+      document.getElementById("resStops").textContent = data.stops_needed;
+
+      stopsContainer.innerHTML = "";
+
+      if (data.stops_needed === 0) {
+        stopsContainer.innerHTML = `
+          <div class="stop-card">
+            <div class="stop-title" style="color: var(--green);">No Charging Stop Needed</div>
+            <div class="stop-meta">Usable range (${data.vehicle.usable_start_km} km with 15% buffer) covers this ${data.route.distance_km} km trip.</div>
+          </div>`;
+      } else {
+        data.pitstops.forEach(stop => {
+          const rec = stop.recommended;
+          if (!rec) {
+            stopsContainer.innerHTML += `
+              <div class="stop-card">
+                <div class="stop-header"><span>PITSTOP #${stop.stop_number}</span><span>~${stop.target_km} km mark</span></div>
+                <div class="stop-title">No mapped charger found in corridor or detour radius</div>
+                <div class="stop-meta">Try adding an OPENCHARGEMAP_API_KEY for denser station coverage.</div>
+              </div>`;
+            return;
+          }
+
+          L.circleMarker([rec.lat, rec.lon], {
+            radius: 9,
+            color: "#fbbf24",
+            fillColor: "#f59e0b",
+            fillOpacity: 0.95
+          }).addTo(routeLayer).bindPopup(`<b>Stop #${stop.stop_number}: ${rec.name}</b><br>${rec.address}`);
+
+          const cp = rec.charge_plan;
+          const chargeHtml = cp
+            ? `<div class="charge-line">Must charge: ${cp.arrival_soc_pct}% &rarr; ${cp.target_soc_pct}% (+${cp.charge_gain_pct}% &middot; ~${cp.kwh_needed} kWh &middot; ~${cp.est_charge_min} min)</div>`
+            : "";
+
+          const foodHtml = rec.food_spots.length
+            ? rec.food_spots.map(f => `<span class="food-chip">${f.name} (${f.type}${f.walk_m ? ` &middot; ${f.walk_m}m` : ""})</span>`).join("")
+            : `<span class="stop-meta">No tagged restaurants within 400m</span>`;
+
+          stopsContainer.innerHTML += `
+            <div class="stop-card">
+              <div class="stop-header">
+                <span>PITSTOP #${stop.stop_number} &middot; ~${stop.target_km} KM</span>
+                <span>${rec.power_kw ? `${rec.power_kw} kW` : rec.source}</span>
+              </div>
+              <div class="stop-title">${rec.name}</div>
+              <div class="stop-meta">${rec.address} &middot; ${rec.detour_km} km off route</div>
+              ${chargeHtml}
+              <div class="food-list">${foodHtml}</div>
+            </div>`;
+        });
+      }
+
+      map.fitBounds(polyline.getBounds(), { padding: [35, 35] });
+      resultsBox.classList.add("visible");
+    }
+
+    selectCar("Tata Nexon EV (30 kWh)");
+  </script>
+</body>
+</html>
